@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +40,6 @@ var ErrQueueFull = fmt.Errorf("部署队列已满，请稍后再试")
 // runner 抽象一次部署所需的 SSH 能力，便于测试注入 fake。
 type runner interface {
 	Run(ctx context.Context, cwd, command string, onLine func(string)) error
-	Exec(command string) (string, error)
 	Close() error
 }
 
@@ -184,7 +184,7 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 
 	logPath := filepath.Join(e.projectLogDir(pid), ts+".log")
 	_ = os.MkdirAll(e.projectLogDir(pid), 0o755)
-	logFile, _ := os.Create(logPath)
+	logFile, lfErr := os.Create(logPath)
 
 	// 步骤表：git 同步项目在用户步骤前插入内建「代码同步」。
 	const syncStepName = "代码同步"
@@ -226,6 +226,9 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 		rt.mu.Unlock()
 	}
 
+	if lfErr != nil {
+		emit("⚠ 无法创建日志文件: " + lfErr.Error())
+	}
 	emit(fmt.Sprintf("==== 部署开始 [%s] 触发=%s ====", ts, req.trigger))
 
 	client, err := dialFn(*server)
@@ -265,7 +268,7 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 			case deadline:
 				emit(fmt.Sprintf("✗ 步骤超时（>%ds）", timeout))
 			default:
-				emit("✗ " + maskSecret(runErr.Error(), token))
+				emit("✗ " + runErr.Error())
 			}
 			setStep(i, StateFailed, dur)
 			return false
@@ -297,6 +300,13 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 	envPrefix := buildEnvPrefix(proj.Env)
 	for i, step := range proj.Steps {
 		idx := i + offset
+		// 取消可能落在两个步骤之间（rt.cancel 为 nil 的窗口）：开跑前检查。
+		rt.mu.RLock()
+		interStepCanceled := rt.canceled
+		rt.mu.RUnlock()
+		if interStepCanceled {
+			failed = true
+		}
 		if failed {
 			setStep(idx, StateSkipped, 0)
 			emit(fmt.Sprintf("⤼ [%d/%d] %s — 跳过", idx+1, len(steps), step.Name))
@@ -321,13 +331,7 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 	default:
 		rec.Status = StateSuccess
 		// 记录 commit hash 与提交说明，供历史展示与回滚。
-		if out, err := client.Exec(fmt.Sprintf("git -C %s log -1 --format=%%H%%n%%s", proj.Path)); err == nil {
-			lines := strings.SplitN(strings.TrimSpace(out), "\n", 2)
-			rec.Commit = strings.TrimSpace(lines[0])
-			if len(lines) > 1 {
-				rec.CommitMsg = strings.TrimSpace(lines[1])
-			}
-		}
+		rec.Commit, rec.CommitMsg = e.collectCommit(client, proj.Path)
 		emit("==== 部署成功 ====")
 	}
 	e.finish(pid, rt, logFile, rec)
@@ -340,6 +344,31 @@ func (e *Engine) failEarly(pid string, rt *runtime, ts, trigger, reason string) 
 	rt.status = &DeployStatus{ProjectID: pid, State: DeployRunning, Trigger: trigger, StartedAt: time.Now()}
 	rt.mu.Unlock()
 	e.finish(pid, rt, nil, Record{Time: ts, Trigger: trigger, Status: StateFailed})
+}
+
+// commitHashRe 校验 git hash，过滤 env_source 可能输出的 motd 等噪声行。
+var commitHashRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// collectCommit 读取部署目录最近一次 commit 的 hash 与提交说明。
+// 带 10 秒超时，避免连接僵死时永久卡住项目 worker。
+func (e *Engine) collectCommit(client runner, path string) (hash, msg string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var lines []string
+	_ = client.Run(ctx, "", fmt.Sprintf("git -C %s log -1 --format=%%H%%n%%s", path), func(line string) {
+		lines = append(lines, line)
+	})
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if commitHashRe.MatchString(line) {
+			hash = line
+			if i+1 < len(lines) {
+				msg = strings.TrimSpace(lines[i+1])
+			}
+			return
+		}
+	}
+	return
 }
 
 func (e *Engine) finish(pid string, rt *runtime, logFile *os.File, rec Record) {

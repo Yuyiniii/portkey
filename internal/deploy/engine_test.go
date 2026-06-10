@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,19 +20,20 @@ type fakeRunner struct {
 
 func (f *fakeRunner) Run(ctx context.Context, cwd, cmd string, onLine func(string)) error {
 	*f.cmds = append(*f.cmds, cmd)
-	onLine("fake output: " + cmd)
 	if f.blockOn != "" && strings.Contains(cmd, f.blockOn) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	if f.failOn != "" && strings.Contains(cmd, f.failOn) {
-		return context.Canceled // 任意非 nil 错误
+		return errors.New("模拟步骤失败")
 	}
+	if strings.Contains(cmd, "git log -1") || strings.Contains(cmd, "log -1 --format") {
+		onLine("abc1234567")
+		onLine("fix: 测试提交")
+		return nil
+	}
+	onLine("fake output: " + cmd)
 	return nil
-}
-func (f *fakeRunner) Exec(cmd string) (string, error) {
-	*f.cmds = append(*f.cmds, cmd)
-	return "abc1234567\nfix: 测试提交\n", nil
 }
 func (f *fakeRunner) Close() error { return nil }
 
@@ -165,14 +167,20 @@ func TestRollbackStaysOnBranch(t *testing.T) {
 func TestMissingProjectFailsCleanly(t *testing.T) {
 	e, _, _ := newTestEngine(t, &fakeRunner{}, nil)
 	_ = e.Trigger("proj-ghost", "manual")
-	time.Sleep(200 * time.Millisecond)
-	st := e.Status("proj-ghost")
-	if st.State != DeployIdle {
-		t.Errorf("缺失项目应回到 idle，得到 %s", st.State)
+	deadline := time.Now().Add(2 * time.Second)
+	var recs []Record
+	for time.Now().Before(deadline) {
+		recs, _ = e.History("proj-ghost")
+		if len(recs) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	recs, _ := e.History("proj-ghost")
 	if len(recs) != 1 || recs[0].Status != StateFailed {
-		t.Errorf("应落一条 failed 历史: %+v", recs)
+		t.Fatalf("应落一条 failed 历史: %+v", recs)
+	}
+	if st := e.Status("proj-ghost"); st.State != DeployIdle {
+		t.Errorf("缺失项目应回到 idle，得到 %s", st.State)
 	}
 }
 
