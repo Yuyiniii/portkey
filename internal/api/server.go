@@ -24,6 +24,7 @@ type Server struct {
 	mu       sync.RWMutex
 	sessions map[string]struct{}           // 有效登录 token
 	hwCache  map[string]*sshx.HardwareInfo // serverID -> 硬件信息缓存
+	whLog    *webhookLog                   // 每个项目最近 20 条 webhook 事件
 }
 
 func NewServer(cfg config.Config, st *store.Store, engine *deploy.Engine) *Server {
@@ -33,6 +34,7 @@ func NewServer(cfg config.Config, st *store.Store, engine *deploy.Engine) *Serve
 		engine:   engine,
 		sessions: map[string]struct{}{},
 		hwCache:  map[string]*sshx.HardwareInfo{},
+		whLog:    newWebhookLog(),
 	}
 }
 
@@ -79,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}/logs", s.auth(s.handleProjectLogs))
 	mux.HandleFunc("GET /api/projects/{id}/logs/{file}", s.auth(s.handleProjectLogFile))
 	mux.HandleFunc("POST /api/projects/{id}/rollback/{hash}", s.auth(s.handleRollback))
+	mux.HandleFunc("GET /api/projects/{id}/webhook-events", s.auth(s.handleWebhookEvents))
 	mux.HandleFunc("GET /ws/projects/{id}/logs", s.handleLogsWS)
 
 	// 模板

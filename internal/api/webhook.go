@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"io"
 	"net/http"
 
@@ -8,6 +9,7 @@ import (
 )
 
 // handleWebhook 接收 Git 平台 push 事件，校验签名、分支、开关后触发部署。
+// 每个判定结果都写入 webhookLog，供前端排查。
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	secret := r.PathValue("secret")
@@ -17,19 +19,21 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "项目不存在")
 		return
 	}
-	// URL 中的 secret 必须匹配（第一道校验）。
-	if proj.WebhookSecret == "" || secret != proj.WebhookSecret {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 5<<20))
+	r.Body.Close()
+	branch := webhook.Branch(body)
+
+	// URL 中的 secret 必须匹配（第一道校验，恒定时间比较）。
+	if proj.WebhookSecret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(proj.WebhookSecret)) != 1 {
+		s.whLog.add(id, branch, "rejected_secret")
 		writeErr(w, http.StatusForbidden, "secret 不匹配")
 		return
 	}
 	if !proj.AutoDeploy {
+		s.whLog.add(id, branch, "ignored_disabled")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "自动部署已关闭，忽略"})
 		return
 	}
-
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 5<<20))
-	r.Body.Close()
-
 	repo, err := s.store.Repo(proj.RepoID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "找不到关联仓库")
@@ -37,18 +41,27 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	// 平台签名校验（第二道）。
 	if !webhook.Verify(repo.Platform, proj.WebhookSecret, r, body) {
+		s.whLog.add(id, branch, "rejected_signature")
 		writeErr(w, http.StatusForbidden, "签名校验失败")
 		return
 	}
 	// 分支匹配（第三道）。
-	if branch := webhook.Branch(body); branch != "" && proj.Branch != "" && branch != proj.Branch {
+	if branch != "" && proj.Branch != "" && branch != proj.Branch {
+		s.whLog.add(id, branch, "ignored_branch")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "分支不匹配，忽略: " + branch})
 		return
 	}
 
 	if err := s.engine.Trigger(id, "webhook"); err != nil {
+		s.whLog.add(id, branch, "queue_full")
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.whLog.add(id, branch, "triggered")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "triggered"})
+}
+
+// handleWebhookEvents 返回项目最近的 webhook 事件（新→旧）。
+func (s *Server) handleWebhookEvents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.whLog.list(r.PathValue("id")))
 }

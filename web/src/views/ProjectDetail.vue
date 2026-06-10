@@ -68,6 +68,13 @@ async function viewLog(file) {
 const webhookURL = () => project.value ? `${location.origin}/webhook/${id}/${project.value.webhook_secret}` : ''
 function copyWebhook() { navigator.clipboard.writeText(webhookURL()); alert('已复制') }
 
+const whEvents = ref([])
+const whResultText = {
+  triggered: '✓ 已触发部署', ignored_branch: '分支不匹配，忽略', ignored_disabled: '自动部署已关闭',
+  rejected_secret: '✗ secret 不匹配', rejected_signature: '✗ 签名校验失败', queue_full: '✗ 队列已满',
+}
+async function loadWhEvents() { whEvents.value = await api.get(`/api/projects/${id}/webhook-events`) || [] }
+
 onMounted(async () => {
   await loadProject(); await loadStatus(); await loadHistory()
   connectLogs()
@@ -94,7 +101,7 @@ onUnmounted(() => { if (ws) ws.close(); if (poll) clearInterval(poll) })
       <span :class="['tag', tab==='deploy'&&'']" style="cursor:pointer" @click="tab='deploy'"
             :style="tab==='deploy'?'color:var(--accent)':''">部署流程</span>
       <span style="cursor:pointer" @click="tab='history';loadHistory()" :style="tab==='history'?'color:var(--accent)':'color:var(--muted)'">部署历史</span>
-      <span style="cursor:pointer" @click="tab='webhook'" :style="tab==='webhook'?'color:var(--accent)':'color:var(--muted)'">Webhook</span>
+      <span style="cursor:pointer" @click="tab='webhook';loadWhEvents()" :style="tab==='webhook'?'color:var(--accent)':'color:var(--muted)'">Webhook</span>
     </div>
 
     <!-- 部署流程 -->
@@ -144,6 +151,18 @@ onUnmounted(() => { if (ws) ws.close(); if (poll) clearInterval(poll) })
         <button class="btn" @click="copyWebhook">复制</button>
       </div>
       <p class="muted" style="margin-top:12px">监听分支：<code>{{ project.branch }}</code> · 自动部署：{{ project.auto_deploy ? '开启' : '关闭' }}</p>
+      <h3>最近触发记录</h3>
+      <table>
+        <thead><tr><th>时间</th><th>分支</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr v-for="(ev,i) in whEvents" :key="i">
+            <td class="muted">{{ ev.time }}</td>
+            <td>{{ ev.branch || '—' }}</td>
+            <td>{{ whResultText[ev.result] || ev.result }}</td>
+          </tr>
+          <tr v-if="!whEvents.length"><td colspan="3" class="muted">暂无记录（重启后清空）</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </template>
