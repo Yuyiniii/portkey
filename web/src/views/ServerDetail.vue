@@ -9,6 +9,15 @@ const router = useRouter()
 const id = route.params.id
 const server = ref(null)
 const error = ref('')
+const deployKey = ref('')
+async function loadDeployKey() {
+  error.value = ''
+  try {
+    const r = await api.post(`/api/servers/${id}/deploy-key`)
+    deployKey.value = r.public_key
+  } catch (e) { error.value = e.message }
+}
+function copyDeployKey() { navigator.clipboard.writeText(deployKey.value); alert('已复制') }
 
 async function load() {
   const list = await api.get('/api/servers')
@@ -61,6 +70,16 @@ function openTerminal() {
     <div class="card" style="margin-top:20px">
       <h3 style="margin-top:0">Web 终端</h3>
       <p class="muted">点击右上角「打开终端」在终端页连接本服务器。终端支持多标签同时连接多台服务器，切换页面也不会断开，只有手动关闭会话或关闭网页时才结束。</p>
+    </div>
+
+    <div class="card" style="margin-top:20px">
+      <h3 style="margin-top:0">部署公钥（私有仓库 SSH 认证）</h3>
+      <p class="muted">将此公钥添加到 GitHub / GitLab / Gitee 的 Deploy Key 设置，本服务器即可拉取 ssh 地址的私有仓库。首次点击会在服务器上自动生成密钥对（如已存在则直接读取）。</p>
+      <button class="btn ghost" @click="loadDeployKey">生成 / 查看公钥</button>
+      <div v-if="deployKey" class="row" style="margin-top:10px">
+        <input :value="deployKey" readonly />
+        <button class="btn" @click="copyDeployKey">复制</button>
+      </div>
     </div>
   </div>
 </template>

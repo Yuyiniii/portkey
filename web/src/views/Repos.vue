@@ -87,8 +87,9 @@ async function test(r) {
       <label>仓库地址</label><input v-model="form.url" placeholder="git@github.com:user/repo.git" />
       <label>认证方式</label>
       <select v-model="form.auth"><option value="ssh">SSH 密钥</option><option value="token">Access Token</option></select>
-      <label v-if="form.auth==='ssh'">私钥路径</label>
-      <input v-if="form.auth==='ssh'" v-model="form.key" />
+      <p v-if="form.auth==='ssh'" class="muted" style="margin:8px 0 0">
+        SSH 认证使用目标服务器自身的部署密钥：到「服务器详情 → 部署公钥」生成并添加到 git 平台的 Deploy Key。
+      </p>
       <label v-if="form.auth==='token'">Token</label>
       <input v-if="form.auth==='token'" v-model="form.token" />
       <label>默认分支</label><input v-model="form.branch" />

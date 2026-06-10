@@ -58,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/servers/{id}", s.auth(s.handleDeleteServer))
 	mux.HandleFunc("POST /api/servers/{id}/test", s.auth(s.handleTestServer))
 	mux.HandleFunc("POST /api/servers/{id}/exec", s.auth(s.handleExecServer))
+	mux.HandleFunc("POST /api/servers/{id}/deploy-key", s.auth(s.handleDeployKey))
 	mux.HandleFunc("GET /ws/servers/{id}/terminal", s.handleTerminalWS)
 
 	// 仓库

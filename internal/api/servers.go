@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"portkey/internal/sshx"
 	"portkey/internal/store"
@@ -227,4 +228,26 @@ func (s *Server) handleExecServer(w http.ResponseWriter, r *http.Request) {
 		resp["error"] = runErr.Error()
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleDeployKey 在目标服务器上生成（如无）并返回部署公钥。
+// 用户将公钥添加到 git 平台的 Deploy Key，使 ssh 认证的私有仓库可被拉取。
+func (s *Server) handleDeployKey(w http.ResponseWriter, r *http.Request) {
+	srv, err := s.store.Server(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "服务器不存在")
+		return
+	}
+	client, err := sshx.Dial(*srv)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer client.Close()
+	out, err := client.Exec(`[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q; cat ~/.ssh/id_ed25519.pub`)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "生成/读取部署公钥失败: "+strings.TrimSpace(out))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"public_key": strings.TrimSpace(out)})
 }
