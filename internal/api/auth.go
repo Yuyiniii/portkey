@@ -42,11 +42,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	ip := clientIP(r)
+	if s.limiter.blocked(ip) {
+		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请 1 分钟后再试")
+		return
+	}
 	// 恒定时间比较，避免计时攻击。
 	if subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.cfg.Server.Password)) != 1 {
+		s.limiter.fail(ip)
 		writeErr(w, http.StatusUnauthorized, "密码错误")
 		return
 	}
+	s.limiter.reset(ip)
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	token := hex.EncodeToString(b)

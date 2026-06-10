@@ -25,6 +25,7 @@ type Server struct {
 	sessions map[string]struct{}           // 有效登录 token
 	hwCache  map[string]*sshx.HardwareInfo // serverID -> 硬件信息缓存
 	whLog    *webhookLog                   // 每个项目最近 20 条 webhook 事件
+	limiter  *loginLimiter                 // 登录失败限速
 }
 
 func NewServer(cfg config.Config, st *store.Store, engine *deploy.Engine) *Server {
@@ -35,6 +36,7 @@ func NewServer(cfg config.Config, st *store.Store, engine *deploy.Engine) *Serve
 		sessions: map[string]struct{}{},
 		hwCache:  map[string]*sshx.HardwareInfo{},
 		whLog:    newWebhookLog(),
+		limiter:  newLoginLimiter(),
 	}
 }
 
