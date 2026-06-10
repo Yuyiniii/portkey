@@ -61,7 +61,7 @@ func cmdInit() {
 	if err := st.EnsureLayout(); err != nil {
 		log.Fatalf("创建数据目录失败: %v", err)
 	}
-	if err := st.SeedTemplatesIfEmpty(); err != nil {
+	if err := st.EnsureBuiltinTemplates(); err != nil {
 		log.Fatalf("写入内置模板失败: %v", err)
 	}
 	fmt.Printf("初始化完成。配置: %s，数据目录: %s\n", configPath, cfg.Server.DataDir)
@@ -77,7 +77,7 @@ func cmdStart() {
 	if err := st.EnsureLayout(); err != nil {
 		log.Fatalf("初始化数据目录失败: %v", err)
 	}
-	_ = st.SeedTemplatesIfEmpty()
+	_ = st.EnsureBuiltinTemplates()
 
 	h := hub.New()
 	engine := deploy.NewEngine(st, h, cfg.Deploy.DefaultTimeout, cfg.Log.KeepDays, cfg.Log.KeepCount)

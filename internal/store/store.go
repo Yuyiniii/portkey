@@ -193,16 +193,29 @@ func (s *Store) SaveTemplates(list []Template) error {
 	return saveTOML(s.path("templates.toml"), templateFile{Templates: list})
 }
 
-// SeedTemplatesIfEmpty 在 templates.toml 不存在/为空时写入内置模板。
-func (s *Store) SeedTemplatesIfEmpty() error {
+// EnsureBuiltinTemplates 保证内置模板齐全：templates.toml 为空时整体写入；
+// 已有数据时按 ID 补齐缺失的内置模板（升级后新增的内置模板才能出现在
+// 老安装里），用户自定义模板与已存在的条目一律不动。
+func (s *Store) EnsureBuiltinTemplates() error {
 	list, err := s.Templates()
 	if err != nil {
 		return err
 	}
-	if len(list) > 0 {
+	exist := map[string]bool{}
+	for _, t := range list {
+		exist[t.ID] = true
+	}
+	changed := false
+	for _, b := range BuiltinTemplates() {
+		if !exist[b.ID] {
+			list = append(list, b)
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
-	return s.SaveTemplates(BuiltinTemplates())
+	return s.SaveTemplates(list)
 }
 
 // ErrNotFound 表示按 ID 未找到实体。

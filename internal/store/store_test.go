@@ -44,21 +44,43 @@ func TestProjectsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSeedTemplatesIfEmpty(t *testing.T) {
+func TestEnsureBuiltinTemplates(t *testing.T) {
 	s := New(t.TempDir())
 	_ = s.EnsureLayout()
-	if err := s.SeedTemplatesIfEmpty(); err != nil {
+	if err := s.EnsureBuiltinTemplates(); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.Templates()
 	if len(list) == 0 {
 		t.Fatal("应写入内置模板")
 	}
-	// 再次调用不应重复写。
+	// 再次调用不应重复写（幂等）。
 	n := len(list)
-	_ = s.SeedTemplatesIfEmpty()
+	_ = s.EnsureBuiltinTemplates()
 	list2, _ := s.Templates()
 	if len(list2) != n {
-		t.Errorf("重复 seed: %d → %d", n, len(list2))
+		t.Errorf("重复写入: %d → %d", n, len(list2))
+	}
+	// 老安装升级场景：缺失的内置模板被补回，用户自定义模板不受影响。
+	custom := Template{ID: "tpl-user-1", Name: "自定义"}
+	trimmed := append(append([]Template{}, list2[1:]...), custom) // 删掉第一个内置 + 加一个自定义
+	if err := s.SaveTemplates(trimmed); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.EnsureBuiltinTemplates()
+	list3, _ := s.Templates()
+	if len(list3) != n+1 {
+		t.Fatalf("应补回缺失内置并保留自定义: %d != %d", len(list3), n+1)
+	}
+	found := map[string]bool{}
+	for _, tpl := range list3 {
+		found[tpl.ID] = true
+	}
+	if !found[list2[0].ID] || !found["tpl-user-1"] {
+		t.Errorf("缺失内置 %s 应补回且自定义保留: %+v", list2[0].ID, found)
+	}
+	// 本期新增的两个 Docker 部署模板必须存在。
+	if !found["tpl-docker-springcloud"] || !found["tpl-docker-compose"] {
+		t.Error("应包含 tpl-docker-springcloud 与 tpl-docker-compose")
 	}
 }

@@ -268,6 +268,26 @@ func BuiltinTemplates() []Template {
 			},
 		},
 
+		// ============ 部署 / Docker ============
+		{
+			ID: "tpl-docker-springcloud", Name: "Spring Cloud 微服务（Docker）", Category: "部署/Docker", Builtin: true,
+			Variables: []string{"module_path", "service_name", "port"},
+			Steps: []Step{
+				{Name: "构建指定模块", Command: "mvn -pl {{module_path}} -am clean package -DskipTests"},
+				{Name: "构建镜像（模块目录需含 Dockerfile）", Command: "docker build -t {{service_name}}:latest {{module_path}}"},
+				{Name: "停止旧容器", Command: "docker stop {{service_name}} 2>/dev/null; docker rm {{service_name}} 2>/dev/null; true"},
+				{Name: "启动新容器", Command: "docker run -d --name {{service_name}} --restart unless-stopped -p {{port}}:{{port}} {{service_name}}:latest"},
+			},
+		},
+		{
+			ID: "tpl-docker-compose", Name: "Docker Compose 部署", Category: "部署/Docker", Builtin: true,
+			Steps: []Step{
+				{Name: "构建并拉起服务", Command: "docker compose up -d --build"},
+				{Name: "清理悬空镜像", Command: "docker image prune -f"},
+				{Name: "查看服务状态", Command: "docker compose ps"},
+			},
+		},
+
 		// ============ 部署 / 通用 ============
 		{
 			ID: "tpl-common-gitpull", Name: "Git 拉取代码", Category: "部署/通用", Builtin: true,
