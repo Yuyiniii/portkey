@@ -150,7 +150,12 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "该项目已关闭 git 同步，不支持回滚")
 		return
 	}
-	if err := s.engine.Rollback(id, r.PathValue("hash")); err != nil {
+	hash := r.PathValue("hash")
+	if !deploy.CommitHashRe.MatchString(hash) {
+		writeErr(w, http.StatusBadRequest, "无效的 commit hash")
+		return
+	}
+	if err := s.engine.Rollback(id, hash); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}

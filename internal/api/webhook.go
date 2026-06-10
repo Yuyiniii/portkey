@@ -45,8 +45,16 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "签名校验失败")
 		return
 	}
-	// 分支匹配（第三道）。
-	if branch != "" && proj.Branch != "" && branch != proj.Branch {
+	// 分支匹配（第三道）：与引擎分支解析一致（项目分支 → 仓库默认分支 → main），
+	// 避免「项目分支留空时任意分支 push 都触发 main 部署」的不一致。
+	matchBranch := proj.Branch
+	if matchBranch == "" && !proj.SkipGitSync {
+		matchBranch = repo.Branch
+		if matchBranch == "" {
+			matchBranch = "main"
+		}
+	}
+	if branch != "" && matchBranch != "" && branch != matchBranch {
 		s.whLog.add(id, branch, "ignored_branch")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "分支不匹配，忽略: " + branch})
 		return

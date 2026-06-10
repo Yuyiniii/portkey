@@ -373,8 +373,9 @@ func (e *Engine) failEarly(pid string, rt *runtime, ts, trigger, reason string) 
 	e.finish(pid, rt, nil, Record{Time: ts, Trigger: trigger, Status: StateFailed})
 }
 
-// commitHashRe 校验 git hash，过滤 env_source 可能输出的 motd 等噪声行。
-var commitHashRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+// CommitHashRe 校验 git hash：引擎用于过滤 env_source 可能输出的 motd 等噪声行，
+// API 层用于校验回滚请求中的 hash 参数。
+var CommitHashRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 // collectCommit 读取部署目录最近一次 commit 的 hash 与提交说明。
 // 带 10 秒超时，避免连接僵死时永久卡住项目 worker。
@@ -387,7 +388,7 @@ func (e *Engine) collectCommit(client runner, path string) (hash, msg string) {
 	})
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
-		if commitHashRe.MatchString(line) {
+		if CommitHashRe.MatchString(line) {
 			hash = line
 			if i+1 < len(lines) {
 				msg = strings.TrimSpace(lines[i+1])
