@@ -11,12 +11,13 @@ import (
 
 // Record 是一次部署的历史元数据，存于 logs/{project-id}/history.toml。
 type Record struct {
-	Time     string  `toml:"time" json:"time"`         // 20260528_143022
-	Trigger  string  `toml:"trigger" json:"trigger"`   // manual | webhook | rollback
-	Status   string  `toml:"status" json:"status"`     // success | failed
-	Duration float64 `toml:"duration" json:"duration"` // 秒
-	Commit   string  `toml:"commit" json:"commit"`
-	LogFile  string  `toml:"log_file" json:"log_file"`
+	Time      string  `toml:"time" json:"time"`         // 20260528_143022
+	Trigger   string  `toml:"trigger" json:"trigger"`   // manual | webhook | rollback
+	Status    string  `toml:"status" json:"status"`     // success | failed | canceled
+	Duration  float64 `toml:"duration" json:"duration"` // 秒
+	Commit    string  `toml:"commit" json:"commit"`
+	CommitMsg string  `toml:"commit_msg" json:"commit_msg"` // 提交说明（git log -1 %s）
+	LogFile   string  `toml:"log_file" json:"log_file"`
 }
 
 type historyFile struct {

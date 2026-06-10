@@ -122,6 +122,60 @@ func TestDeployFailSkipsRest(t *testing.T) {
 	}
 }
 
+func TestDeployWithGitSync(t *testing.T) {
+	e, pid, cmds := newTestEngine(t, &fakeRunner{}, func(p *store.Project) {
+		p.SkipGitSync = false
+		p.Branch = "develop"
+	})
+	_ = e.Trigger(pid, "manual")
+	st := waitIdle(t, e, pid)
+
+	if len(st.Steps) != 3 || st.Steps[0].Name != "代码同步" {
+		t.Fatalf("应有内建同步步骤在首位: %+v", st.Steps)
+	}
+	for _, s := range st.Steps {
+		if s.Status != StateSuccess {
+			t.Errorf("步骤 %s = %s", s.Name, s.Status)
+		}
+	}
+	// 第一条命令是同步命令，且用项目分支 develop。
+	first := (*cmds)[0]
+	if !strings.Contains(first, "checkout -B develop FETCH_HEAD") {
+		t.Errorf("同步命令未使用项目分支: %s", first)
+	}
+	// 成功后采集了 commit 信息。
+	recs, _ := e.History(pid)
+	if recs[0].Commit != "abc1234567" || recs[0].CommitMsg != "fix: 测试提交" {
+		t.Errorf("commit 信息未记录: %+v", recs[0])
+	}
+}
+
+func TestRollbackStaysOnBranch(t *testing.T) {
+	e, pid, cmds := newTestEngine(t, &fakeRunner{}, func(p *store.Project) {
+		p.SkipGitSync = false
+	})
+	_ = e.Rollback(pid, "deadbeef")
+	waitIdle(t, e, pid)
+	first := (*cmds)[0]
+	if !strings.Contains(first, "checkout -B main deadbeef") {
+		t.Errorf("回滚应 checkout -B 回到分支: %s", first)
+	}
+}
+
+func TestMissingProjectFailsCleanly(t *testing.T) {
+	e, _, _ := newTestEngine(t, &fakeRunner{}, nil)
+	_ = e.Trigger("proj-ghost", "manual")
+	time.Sleep(200 * time.Millisecond)
+	st := e.Status("proj-ghost")
+	if st.State != DeployIdle {
+		t.Errorf("缺失项目应回到 idle，得到 %s", st.State)
+	}
+	recs, _ := e.History("proj-ghost")
+	if len(recs) != 1 || recs[0].Status != StateFailed {
+		t.Errorf("应落一条 failed 历史: %+v", recs)
+	}
+}
+
 func TestQueueFull(t *testing.T) {
 	t.Skip("依赖 Task 6 的 Cancel 后启用")
 	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)

@@ -18,11 +18,12 @@ import (
 
 // 步骤状态。
 const (
-	StatePending = "pending"
-	StateRunning = "running"
-	StateSuccess = "success"
-	StateFailed  = "failed"
-	StateSkipped = "skipped"
+	StatePending  = "pending"
+	StateRunning  = "running"
+	StateSuccess  = "success"
+	StateFailed   = "failed"
+	StateSkipped  = "skipped"
+	StateCanceled = "canceled"
 )
 
 // 部署整体状态。
@@ -68,9 +69,11 @@ type triggerReq struct {
 }
 
 type runtime struct {
-	queue  chan triggerReq
-	mu     sync.RWMutex
-	status *DeployStatus
+	queue    chan triggerReq
+	mu       sync.RWMutex
+	status   *DeployStatus
+	cancel   context.CancelFunc // 当前运行中步骤的取消函数（仅运行时非 nil）
+	canceled bool               // 本次部署是否被手动取消
 }
 
 // Engine 管理所有项目的部署。
@@ -158,34 +161,59 @@ func (e *Engine) Status(pid string) DeployStatus {
 
 // runDeploy 执行一次完整部署。
 func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
+	ts := time.Now().Format("20060102_150405")
+
 	proj, err := e.store.Project(pid)
 	if err != nil {
+		e.failEarly(pid, rt, ts, req.trigger, "项目配置不存在，部署中止")
 		return
 	}
 	server, err := e.store.Server(proj.ServerID)
 	if err != nil {
-		e.hub.Publish(pid, "✗ 找不到目标服务器配置")
+		e.failEarly(pid, rt, ts, req.trigger, "找不到目标服务器配置")
 		return
 	}
+	var repo *store.Repo
+	if !proj.SkipGitSync {
+		repo, err = e.store.Repo(proj.RepoID)
+		if err != nil {
+			e.failEarly(pid, rt, ts, req.trigger, "找不到关联仓库配置（如为非 git 项目请开启「关闭 git 同步」）")
+			return
+		}
+	}
 
-	ts := time.Now().Format("20060102_150405")
 	logPath := filepath.Join(e.projectLogDir(pid), ts+".log")
 	_ = os.MkdirAll(e.projectLogDir(pid), 0o755)
 	logFile, _ := os.Create(logPath)
 
-	// 初始化状态：所有步骤 pending。
-	steps := make([]StepStatus, len(proj.Steps))
-	for i, s := range proj.Steps {
-		steps[i] = StepStatus{Name: s.Name, Status: StatePending}
+	// 步骤表：git 同步项目在用户步骤前插入内建「代码同步」。
+	const syncStepName = "代码同步"
+	offset := 0
+	if !proj.SkipGitSync {
+		offset = 1
 	}
+	steps := make([]StepStatus, len(proj.Steps)+offset)
+	if offset == 1 {
+		steps[0] = StepStatus{Name: syncStepName, Status: StatePending}
+	}
+	for i, s := range proj.Steps {
+		steps[i+offset] = StepStatus{Name: s.Name, Status: StatePending}
+	}
+
 	rt.mu.Lock()
+	rt.canceled = false
 	rt.status = &DeployStatus{
 		ProjectID: pid, State: DeployRunning, Trigger: req.trigger,
 		StartedAt: time.Now(), LogFile: ts + ".log", Steps: steps,
 	}
 	rt.mu.Unlock()
 
+	token := ""
+	if repo != nil {
+		token = repo.Token
+	}
 	emit := func(line string) {
+		line = maskSecret(line, token)
 		e.hub.Publish(pid, line)
 		if logFile != nil {
 			fmt.Fprintln(logFile, line)
@@ -213,62 +241,105 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 		timeout = e.defaultTimeout
 	}
 
-	// 回滚：先 checkout 到目标 commit。
-	if req.rollbackHash != "" {
-		emit("→ 回滚到 commit " + req.rollbackHash)
-		if _, err := client.Exec(fmt.Sprintf("git -C %s checkout %s", proj.Path, req.rollbackHash)); err != nil {
-			emit("✗ 回滚 checkout 失败: " + err.Error())
-			e.finish(pid, rt, logFile, Record{Time: ts, Trigger: req.trigger, Status: StateFailed, LogFile: ts + ".log"})
-			return
+	// runStep 执行一条命令：维护状态、超时与取消，返回是否成功。
+	runStep := func(i int, name, cwd, cmd string) bool {
+		setStep(i, StateRunning, 0)
+		emit(fmt.Sprintf("→ [%d/%d] %s", i+1, len(steps), name))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
+		rt.mu.Lock()
+		rt.cancel = cancel
+		rt.mu.Unlock()
+		start := time.Now()
+		runErr := client.Run(ctx, cwd, cmd, emit)
+		rt.mu.Lock()
+		rt.cancel = nil
+		canceled := rt.canceled
+		rt.mu.Unlock()
+		dur := time.Since(start).Seconds()
+		deadline := ctx.Err() == context.DeadlineExceeded
+		cancel()
+		if runErr != nil {
+			switch {
+			case canceled:
+				emit("✗ 已手动取消")
+			case deadline:
+				emit(fmt.Sprintf("✗ 步骤超时（>%ds）", timeout))
+			default:
+				emit("✗ " + maskSecret(runErr.Error(), token))
+			}
+			setStep(i, StateFailed, dur)
+			return false
 		}
+		setStep(i, StateSuccess, dur)
+		emit(fmt.Sprintf("✓ %s (%.1fs)", name, dur))
+		return true
+	}
+
+	failed := false
+
+	// 内建代码同步（含回滚）。
+	if offset == 1 {
+		branch := resolveBranch(proj.Branch, repo.Branch)
+		cmd := syncCommand(proj.Path, branch, *repo)
+		if req.rollbackHash != "" {
+			emit("→ 回滚到 commit " + req.rollbackHash)
+			cmd = rollbackCommand(proj.Path, branch, req.rollbackHash)
+		}
+		if !runStep(0, syncStepName, "", cmd) {
+			failed = true
+		}
+	} else if req.rollbackHash != "" {
+		// API 层已拦截，此处兜底。
+		emit("✗ 该项目已关闭 git 同步，不支持回滚")
+		failed = true
 	}
 
 	envPrefix := buildEnvPrefix(proj.Env)
-	failed := false
-
 	for i, step := range proj.Steps {
+		idx := i + offset
 		if failed {
-			setStep(i, StateSkipped, 0)
-			emit(fmt.Sprintf("⤼ [%d/%d] %s — 跳过", i+1, len(proj.Steps), step.Name))
+			setStep(idx, StateSkipped, 0)
+			emit(fmt.Sprintf("⤼ [%d/%d] %s — 跳过", idx+1, len(steps), step.Name))
 			continue
 		}
-		setStep(i, StateRunning, 0)
-		emit(fmt.Sprintf("→ [%d/%d] %s", i+1, len(proj.Steps), step.Name))
-
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
-		start := time.Now()
-		cmd := envPrefix + step.Command
-		runErr := client.Run(ctx, proj.Path, cmd, emit)
-		cancel()
-		dur := time.Since(start).Seconds()
-
-		if runErr != nil {
-			if ctx.Err() == context.DeadlineExceeded {
-				emit(fmt.Sprintf("✗ 步骤超时（>%ds）", timeout))
-			} else {
-				emit("✗ " + runErr.Error())
-			}
-			setStep(i, StateFailed, dur)
+		if !runStep(idx, step.Name, proj.Path, envPrefix+step.Command) {
 			failed = true
-			continue
 		}
-		setStep(i, StateSuccess, dur)
-		emit(fmt.Sprintf("✓ %s (%.1fs)", step.Name, dur))
 	}
 
 	rec := Record{Time: ts, Trigger: req.trigger, LogFile: ts + ".log"}
-	if failed {
+	rt.mu.RLock()
+	wasCanceled := rt.canceled
+	rt.mu.RUnlock()
+	switch {
+	case wasCanceled:
+		rec.Status = StateCanceled
+		emit("==== 部署已取消 ====")
+	case failed:
 		rec.Status = StateFailed
 		emit("==== 部署失败 ====")
-	} else {
+	default:
 		rec.Status = StateSuccess
-		// 记录当前 commit hash，供回滚使用。
-		if out, err := client.Exec(fmt.Sprintf("git -C %s rev-parse HEAD", proj.Path)); err == nil {
-			rec.Commit = strings.TrimSpace(out)
+		// 记录 commit hash 与提交说明，供历史展示与回滚。
+		if out, err := client.Exec(fmt.Sprintf("git -C %s log -1 --format=%%H%%n%%s", proj.Path)); err == nil {
+			lines := strings.SplitN(strings.TrimSpace(out), "\n", 2)
+			rec.Commit = strings.TrimSpace(lines[0])
+			if len(lines) > 1 {
+				rec.CommitMsg = strings.TrimSpace(lines[1])
+			}
 		}
 		emit("==== 部署成功 ====")
 	}
 	e.finish(pid, rt, logFile, rec)
+}
+
+// failEarly 在尚未建立连接前失败：广播原因并落一条 failed 历史。
+func (e *Engine) failEarly(pid string, rt *runtime, ts, trigger, reason string) {
+	e.hub.Publish(pid, "✗ "+reason)
+	rt.mu.Lock()
+	rt.status = &DeployStatus{ProjectID: pid, State: DeployRunning, Trigger: trigger, StartedAt: time.Now()}
+	rt.mu.Unlock()
+	e.finish(pid, rt, nil, Record{Time: ts, Trigger: trigger, Status: StateFailed})
 }
 
 func (e *Engine) finish(pid string, rt *runtime, logFile *os.File, rec Record) {
