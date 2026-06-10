@@ -138,6 +138,25 @@ func TestManagerRefCount(t *testing.T) {
 	t.Error("末个订阅者断开后采集会话应被回收")
 }
 
+func TestAssembleConfiguredButNoOutput(t *testing.T) {
+	// p1 配了 health 但采集输出里没有 health:p1 行 → unknown（非 down）。
+	projects := []store.Project{
+		{ID: "p1", Name: "a", Health: store.HealthCheck{Type: "http", Target: "http://x/h"}},
+		{ID: "p2", Name: "b"}, // 未配置 → unconfigured
+	}
+	s := assemble("cpu1:1 2 3 4 5\nload:0.1\n", projects)
+	got := map[string]string{}
+	for _, h := range s.Health {
+		got[h.ProjectID] = h.Status
+	}
+	if got["p1"] != "unknown" {
+		t.Errorf("配置但无输出应为 unknown，得 %q", got["p1"])
+	}
+	if got["p2"] != "unconfigured" {
+		t.Errorf("未配置应为 unconfigured，得 %q", got["p2"])
+	}
+}
+
 func TestManagerUnknownServer(t *testing.T) {
 	m := newTestManager(t, func(store.Server) (sshRunner, error) {
 		return &fakeSSH{output: sampleOutput()}, nil

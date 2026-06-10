@@ -170,9 +170,11 @@ func assemble(raw string, projects []store.Project) Sample {
 		status := "unconfigured"
 		if p.Health.Type != "" && strings.TrimSpace(p.Health.Target) != "" {
 			if s, ok := hmap[p.ID]; ok {
-				status = s
+				status = s // ok 或 down（命令实际执行的结论）
 			} else {
-				status = "down" // 配置了但输出里没有结果：视为异常
+				// 配置了但输出里没有该项目的结果行（如探测工具缺失、输出被污染）：
+				// 记为 unknown 而非 down，避免把「探测失败」误报成「应用宕机」。
+				status = "unknown"
 			}
 		}
 		health = append(health, HealthResult{ProjectID: p.ID, Name: p.Name, Status: status})
