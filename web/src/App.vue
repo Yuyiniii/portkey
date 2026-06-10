@@ -22,6 +22,7 @@ async function logout() {
         <router-link to="/servers">服务器</router-link>
         <router-link to="/repos">仓库</router-link>
         <router-link to="/projects">项目</router-link>
+        <router-link to="/monitor">监控</router-link>
         <router-link to="/templates">模板库</router-link>
         <router-link to="/terminal">终端</router-link>
         <router-link to="/settings">系统设置</router-link>
