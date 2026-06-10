@@ -198,12 +198,29 @@ func TestStatusDoesNotCreateRuntime(t *testing.T) {
 func TestQueueFull(t *testing.T) {
 	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)
 	_ = e.Trigger(pid, "manual") // 占住运行
-	time.Sleep(50 * time.Millisecond)
+	waitState(t, e, pid, DeployRunning)
 	_ = e.Trigger(pid, "manual") // 占住队列
 	if err := e.Trigger(pid, "manual"); err != ErrQueueFull {
 		t.Errorf("第三次触发应返回 ErrQueueFull，得到 %v", err)
 	}
-	_ = e.Cancel(pid) // 解除阻塞
+	// 排干两个部署再结束：否则队列中的部署会在 TempDir 清理后继续写文件。
+	_ = e.Cancel(pid)                   // 取消正在运行的
+	waitState(t, e, pid, DeployRunning) // 等队列中的开始运行
+	_ = e.Cancel(pid)                   // 再取消它
+	waitIdle(t, e, pid)
+}
+
+// waitState 轮询直到部署进入指定状态。
+func waitState(t *testing.T, e *Engine, pid, state string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if e.Status(pid).State == state {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("未在期限内进入 %s 态: %+v", state, e.Status(pid))
 }
 
 func TestCancelDeploy(t *testing.T) {
