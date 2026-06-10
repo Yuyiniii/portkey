@@ -35,6 +35,16 @@ const (
 // ErrQueueFull 表示该项目已有部署在运行且队列已满。
 var ErrQueueFull = fmt.Errorf("部署队列已满，请稍后再试")
 
+// runner 抽象一次部署所需的 SSH 能力，便于测试注入 fake。
+type runner interface {
+	Run(ctx context.Context, cwd, command string, onLine func(string)) error
+	Exec(command string) (string, error)
+	Close() error
+}
+
+// dialFn 建立 SSH 连接；测试中替换为 fake。
+var dialFn = func(s store.Server) (runner, error) { return sshx.Dial(s) }
+
 // StepStatus 是单个步骤的运行态。
 type StepStatus struct {
 	Name     string  `json:"name"`
@@ -190,7 +200,7 @@ func (e *Engine) runDeploy(pid string, rt *runtime, req triggerReq) {
 
 	emit(fmt.Sprintf("==== 部署开始 [%s] 触发=%s ====", ts, req.trigger))
 
-	client, err := sshx.Dial(*server)
+	client, err := dialFn(*server)
 	if err != nil {
 		emit("✗ " + err.Error())
 		e.finish(pid, rt, logFile, Record{Time: ts, Trigger: req.trigger, Status: StateFailed, LogFile: ts + ".log"})

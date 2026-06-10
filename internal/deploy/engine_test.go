@@ -1,0 +1,135 @@
+package deploy
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"portkey/internal/hub"
+	"portkey/internal/store"
+)
+
+// fakeRunner 模拟 SSH：按命令子串决定失败/阻塞。
+type fakeRunner struct {
+	failOn  string    // 命令含该子串 → 返回错误
+	blockOn string    // 命令含该子串 → 阻塞直到 ctx 取消
+	cmds    *[]string // 记录执行过的命令
+}
+
+func (f *fakeRunner) Run(ctx context.Context, cwd, cmd string, onLine func(string)) error {
+	*f.cmds = append(*f.cmds, cmd)
+	onLine("fake output: " + cmd)
+	if f.blockOn != "" && strings.Contains(cmd, f.blockOn) {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if f.failOn != "" && strings.Contains(cmd, f.failOn) {
+		return context.Canceled // 任意非 nil 错误
+	}
+	return nil
+}
+func (f *fakeRunner) Exec(cmd string) (string, error) {
+	*f.cmds = append(*f.cmds, cmd)
+	return "abc1234567\nfix: 测试提交\n", nil
+}
+func (f *fakeRunner) Close() error { return nil }
+
+// newTestEngine 准备临时数据目录 + 一个项目（默认 skip_git_sync）+ 一台服务器，
+// 并把 dialFn 换成 fake。返回引擎、项目 ID 和命令记录。
+func newTestEngine(t *testing.T, fake *fakeRunner, mutate func(*store.Project)) (*Engine, string, *[]string) {
+	t.Helper()
+	dir := t.TempDir()
+	st := store.New(dir)
+	if err := st.EnsureLayout(); err != nil {
+		t.Fatal(err)
+	}
+	proj := store.Project{
+		ID: "proj-test", Name: "t", RepoID: "repo-test", ServerID: "srv-test",
+		Branch: "main", Path: "/srv/app", SkipGitSync: true,
+		Steps: []store.Step{{Name: "构建", Command: "make build"}, {Name: "重启", Command: "make restart"}},
+	}
+	if mutate != nil {
+		mutate(&proj)
+	}
+	if err := st.SaveProjects([]store.Project{proj}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveServers([]store.Server{{ID: "srv-test", Host: "h", User: "u"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveRepos([]store.Repo{{ID: "repo-test", Platform: "github", URL: "https://github.com/u/r.git", Branch: "main"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	cmds := []string{}
+	fake.cmds = &cmds
+	orig := dialFn
+	dialFn = func(s store.Server) (runner, error) { return fake, nil }
+	t.Cleanup(func() { dialFn = orig })
+
+	return NewEngine(st, hub.New(), 5, 0, 0), proj.ID, &cmds
+}
+
+// waitIdle 轮询直到部署结束（state 回到 idle），超时报错。
+func waitIdle(t *testing.T, e *Engine, pid string) DeployStatus {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		st := e.Status(pid)
+		if st.State == DeployIdle && len(st.Steps) > 0 {
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("部署未在期限内结束: %+v", e.Status(pid))
+	return DeployStatus{}
+}
+
+func TestDeploySuccess(t *testing.T) {
+	e, pid, _ := newTestEngine(t, &fakeRunner{}, nil)
+	if err := e.Trigger(pid, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	st := waitIdle(t, e, pid)
+	for _, s := range st.Steps {
+		if s.Status != StateSuccess {
+			t.Errorf("步骤 %s 状态 %s，期望 success", s.Name, s.Status)
+		}
+	}
+	recs, err := e.History(pid)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("history: %v %v", recs, err)
+	}
+	if recs[0].Status != StateSuccess {
+		t.Errorf("记录状态 %s，期望 success", recs[0].Status)
+	}
+}
+
+func TestDeployFailSkipsRest(t *testing.T) {
+	e, pid, _ := newTestEngine(t, &fakeRunner{failOn: "make build"}, nil)
+	_ = e.Trigger(pid, "manual")
+	st := waitIdle(t, e, pid)
+	if st.Steps[0].Status != StateFailed {
+		t.Errorf("步骤1 状态 %s，期望 failed", st.Steps[0].Status)
+	}
+	if st.Steps[1].Status != StateSkipped {
+		t.Errorf("步骤2 状态 %s，期望 skipped", st.Steps[1].Status)
+	}
+	recs, _ := e.History(pid)
+	if recs[0].Status != StateFailed {
+		t.Errorf("记录状态 %s，期望 failed", recs[0].Status)
+	}
+}
+
+func TestQueueFull(t *testing.T) {
+	t.Skip("依赖 Task 6 的 Cancel 后启用")
+	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)
+	_ = e.Trigger(pid, "manual") // 占住运行
+	time.Sleep(50 * time.Millisecond)
+	_ = e.Trigger(pid, "manual") // 占住队列
+	if err := e.Trigger(pid, "manual"); err != ErrQueueFull {
+		t.Errorf("第三次触发应返回 ErrQueueFull，得到 %v", err)
+	}
+	// _ = e.Cancel(pid) // 解除阻塞（Task 6 实现后取消注释）
+}
