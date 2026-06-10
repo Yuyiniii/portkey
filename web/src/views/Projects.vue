@@ -12,7 +12,8 @@ const editing = ref(null)
 
 const blank = () => ({
   name: '', repo_id: '', server_id: '', branch: 'main', path: '',
-  timeout: 300, auto_deploy: true, skip_git_sync: false, group: '', env: [], steps: [],
+  timeout: 300, auto_deploy: true, skip_git_sync: false, group: '',
+  log_command: '', health: { type: '', target: '' }, env: [], steps: [],
 })
 const form = ref(blank())
 
@@ -36,7 +37,12 @@ onMounted(load)
 function openCreate() { editing.value = null; form.value = blank(); showModal.value = true }
 function openEdit(p) {
   editing.value = p.id
-  form.value = { ...p, env: [...(p.env||[])], steps: [...(p.steps||[])] }
+  form.value = {
+    ...p,
+    log_command: p.log_command || '',
+    health: { type: p.health?.type || '', target: p.health?.target || '' },
+    env: [...(p.env||[])], steps: [...(p.steps||[])],
+  }
   showModal.value = true
 }
 
@@ -134,6 +140,24 @@ async function remove(p) {
       <label class="row" style="display:flex;align-items:center;gap:8px;cursor:pointer">
         <input type="checkbox" v-model="form.skip_git_sync" style="width:auto" /> 关闭 git 同步（非 git 项目，部署时不自动拉取代码）
       </label>
+
+      <h4>监控（可选）</h4>
+      <label>运行日志命令<span class="muted">（留空则不提供日志查看，可填任意命令）</span></label>
+      <input v-model="form.log_command" placeholder="如 tail -f /opt/app/app.log · journalctl -u myapp -f · docker logs -f myapp" />
+      <div class="row">
+        <div style="flex:1"><label>存活检查方式</label>
+          <select v-model="form.health.type">
+            <option value="">不检查</option>
+            <option value="http">HTTP</option>
+            <option value="tcp">TCP 端口</option>
+            <option value="process">进程</option>
+          </select>
+        </div>
+        <div style="flex:2"><label>检查目标</label>
+          <input v-model="form.health.target" :disabled="!form.health.type"
+                 :placeholder="form.health.type==='http' ? 'http://localhost:8080/health' : form.health.type==='tcp' ? '8080' : form.health.type==='process' ? 'app.jar' : '先选择检查方式'" />
+        </div>
+      </div>
 
       <h4>步骤编辑器</h4>
       <div class="row" style="margin-bottom:8px">

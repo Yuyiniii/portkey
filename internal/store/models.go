@@ -40,21 +40,29 @@ type EnvVar struct {
 	Value string `toml:"value" json:"value"`
 }
 
+// HealthCheck 应用存活检查配置（可选）。Type 留空表示不检查。
+type HealthCheck struct {
+	Type   string `toml:"type" json:"type"`     // http | tcp | process（空=不检查）
+	Target string `toml:"target" json:"target"` // http=URL；tcp=端口号；process=pgrep 匹配串
+}
+
 // Project 是核心配置单元（projects.toml 中的 [[project]]）。
 type Project struct {
-	ID            string   `toml:"id" json:"id"`
-	Name          string   `toml:"name" json:"name"`
-	RepoID        string   `toml:"repo_id" json:"repo_id"`
-	ServerID      string   `toml:"server_id" json:"server_id"`
-	Branch        string   `toml:"branch" json:"branch"`
-	Path          string   `toml:"path" json:"path"`
-	WebhookSecret string   `toml:"webhook_secret" json:"webhook_secret"`
-	Timeout       int      `toml:"timeout" json:"timeout"` // 秒
-	AutoDeploy    bool     `toml:"auto_deploy" json:"auto_deploy"`
-	Group         string   `toml:"group" json:"group"`                 // 分组
-	SkipGitSync   bool     `toml:"skip_git_sync" json:"skip_git_sync"` // true=不做内建 git 同步（非 git 项目）
-	Env           []EnvVar `toml:"env" json:"env"`
-	Steps         []Step   `toml:"step" json:"steps"`
+	ID            string      `toml:"id" json:"id"`
+	Name          string      `toml:"name" json:"name"`
+	RepoID        string      `toml:"repo_id" json:"repo_id"`
+	ServerID      string      `toml:"server_id" json:"server_id"`
+	Branch        string      `toml:"branch" json:"branch"`
+	Path          string      `toml:"path" json:"path"`
+	WebhookSecret string      `toml:"webhook_secret" json:"webhook_secret"`
+	Timeout       int         `toml:"timeout" json:"timeout"` // 秒
+	AutoDeploy    bool        `toml:"auto_deploy" json:"auto_deploy"`
+	Group         string      `toml:"group" json:"group"`                 // 分组
+	SkipGitSync   bool        `toml:"skip_git_sync" json:"skip_git_sync"` // true=不做内建 git 同步（非 git 项目）
+	LogCommand    string      `toml:"log_command" json:"log_command"`     // 应用运行日志命令（如 tail -f / journalctl -f / docker logs -f）；空=无
+	Health        HealthCheck `toml:"health" json:"health"`               // 存活检查（可选）
+	Env           []EnvVar    `toml:"env" json:"env"`
+	Steps         []Step      `toml:"step" json:"steps"`
 }
 
 // Template 复用的步骤集合（templates.toml 中的 [[template]]）。

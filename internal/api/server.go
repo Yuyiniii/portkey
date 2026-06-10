@@ -11,6 +11,7 @@ import (
 
 	"portkey/internal/config"
 	"portkey/internal/deploy"
+	"portkey/internal/monitor"
 	"portkey/internal/sshx"
 	"portkey/internal/store"
 )
@@ -20,6 +21,8 @@ type Server struct {
 	cfg    config.Config
 	store  *store.Store
 	engine *deploy.Engine
+
+	monitor *monitor.Manager
 
 	mu       sync.RWMutex
 	sessions map[string]struct{}           // 有效登录 token
@@ -33,6 +36,7 @@ func NewServer(cfg config.Config, st *store.Store, engine *deploy.Engine) *Serve
 		cfg:      cfg,
 		store:    st,
 		engine:   engine,
+		monitor:  monitor.NewManager(st),
 		sessions: map[string]struct{}{},
 		hwCache:  map[string]*sshx.HardwareInfo{},
 		whLog:    newWebhookLog(),
@@ -85,6 +89,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{id}/rollback/{hash}", s.auth(s.handleRollback))
 	mux.HandleFunc("GET /api/projects/{id}/webhook-events", s.auth(s.handleWebhookEvents))
 	mux.HandleFunc("GET /ws/projects/{id}/logs", s.handleLogsWS)
+
+	// 监控
+	mux.HandleFunc("GET /api/stats/deploys", s.auth(s.handleDeployStats))
+	mux.HandleFunc("GET /ws/monitor/{id}", s.handleMonitorWS)
+	mux.HandleFunc("GET /ws/projects/{id}/applog", s.handleAppLogWS)
 
 	// 模板
 	mux.HandleFunc("GET /api/templates", s.auth(s.handleListTemplates))
