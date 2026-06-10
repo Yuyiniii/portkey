@@ -12,7 +12,7 @@ const editing = ref(null)
 
 const blank = () => ({
   name: '', repo_id: '', server_id: '', branch: 'main', path: '',
-  timeout: 300, auto_deploy: true, group: '', env: [], steps: [],
+  timeout: 300, auto_deploy: true, skip_git_sync: false, group: '', env: [], steps: [],
 })
 const form = ref(blank())
 
@@ -130,6 +130,9 @@ async function remove(p) {
       </div>
       <label class="row" style="display:flex;align-items:center;gap:8px;cursor:pointer">
         <input type="checkbox" v-model="form.auto_deploy" style="width:auto" /> 启用自动部署
+      </label>
+      <label class="row" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" v-model="form.skip_git_sync" style="width:auto" /> 关闭 git 同步（非 git 项目，部署时不自动拉取代码）
       </label>
 
       <h4>步骤编辑器</h4>

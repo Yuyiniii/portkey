@@ -51,7 +51,8 @@ type Project struct {
 	WebhookSecret string   `toml:"webhook_secret" json:"webhook_secret"`
 	Timeout       int      `toml:"timeout" json:"timeout"` // 秒
 	AutoDeploy    bool     `toml:"auto_deploy" json:"auto_deploy"`
-	Group         string   `toml:"group" json:"group"` // 分组
+	Group         string   `toml:"group" json:"group"`                 // 分组
+	SkipGitSync   bool     `toml:"skip_git_sync" json:"skip_git_sync"` // true=不做内建 git 同步（非 git 项目）
 	Env           []EnvVar `toml:"env" json:"env"`
 	Steps         []Step   `toml:"step" json:"steps"`
 }
