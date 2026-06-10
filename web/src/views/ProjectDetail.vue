@@ -51,11 +51,12 @@ async function cancelDeploy() {
   try { await api.post(`/api/projects/${id}/cancel`) } catch (e) { error.value = e.message }
 }
 
-async function rollback(hash) {
-  if (!confirm(`回滚到 ${hash.slice(0,8)} 并重新部署？`)) return
+async function rollback(h) {
+  const label = h.commit_msg ? `${h.commit.slice(0,8)}（${h.commit_msg}）` : h.commit.slice(0,8)
+  if (!confirm(`回滚到 ${label} 并重新部署？`)) return
   logs.value = ''
   connectLogs()
-  try { await api.post(`/api/projects/${id}/rollback/${hash}`) }
+  try { await api.post(`/api/projects/${id}/rollback/${h.commit}`) }
   catch (e) { error.value = e.message }
 }
 
@@ -124,17 +125,23 @@ onUnmounted(() => { if (ws) ws.close(); if (poll) clearInterval(poll) })
     <!-- 历史 -->
     <div v-show="tab==='history'" class="card">
       <table>
-        <thead><tr><th>时间</th><th>触发</th><th>耗时</th><th>commit</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>时间</th><th>触发</th><th>耗时</th><th>提交</th><th>状态</th><th></th></tr></thead>
         <tbody>
           <tr v-for="h in history" :key="h.time">
             <td class="muted">{{ h.time }}</td>
             <td><span class="tag">{{ h.trigger }}</span></td>
             <td class="muted">{{ h.duration.toFixed(1) }}s</td>
-            <td class="muted">{{ h.commit ? h.commit.slice(0,8) : '—' }}</td>
+            <td class="muted">
+              <template v-if="h.commit">
+                <code>{{ h.commit.slice(0,8) }}</code>
+                <span v-if="h.commit_msg" style="margin-left:6px">{{ h.commit_msg }}</span>
+              </template>
+              <template v-else>—</template>
+            </td>
             <td><span class="badge" :class="h.status">{{ h.status }}</span></td>
             <td class="row" style="justify-content:flex-end">
               <button class="btn sm ghost" @click="viewLog(h.log_file)">日志</button>
-              <button v-if="h.status==='success'&&h.commit&&!project.skip_git_sync" class="btn sm ghost" @click="rollback(h.commit)">回滚</button>
+              <button v-if="h.status==='success'&&h.commit&&!project.skip_git_sync" class="btn sm ghost" @click="rollback(h)">回滚</button>
             </td>
           </tr>
           <tr v-if="!history.length"><td colspan="6" class="muted">暂无历史</td></tr>
