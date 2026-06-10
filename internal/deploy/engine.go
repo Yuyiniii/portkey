@@ -149,9 +149,14 @@ func (e *Engine) enqueue(pid string, req triggerReq) error {
 	}
 }
 
-// Status 返回项目当前/最近一次部署状态。
+// Status 返回项目当前/最近一次部署状态。只读：不为未知项目创建 runtime。
 func (e *Engine) Status(pid string) DeployStatus {
-	rt := e.runtimeFor(pid)
+	e.mu.Lock()
+	rt := e.runtimes[pid]
+	e.mu.Unlock()
+	if rt == nil {
+		return DeployStatus{ProjectID: pid, State: DeployIdle}
+	}
 	rt.mu.RLock()
 	defer rt.mu.RUnlock()
 	cp := *rt.status
@@ -372,17 +377,22 @@ func (e *Engine) collectCommit(client runner, path string) (hash, msg string) {
 }
 
 func (e *Engine) finish(pid string, rt *runtime, logFile *os.File, rec Record) {
-	if rt.status.StartedAt.IsZero() {
-		rec.Duration = 0
-	} else {
+	rt.mu.Lock()
+	if !rt.status.StartedAt.IsZero() {
 		rec.Duration = time.Since(rt.status.StartedAt).Seconds()
 	}
+	rt.mu.Unlock()
 	if logFile != nil {
 		logFile.Close()
 	}
+	// 先落历史再复位状态：保证观察到 idle 时历史已可读（测试与前端轮询依赖此顺序）。
 	_ = e.appendRecord(pid, rec)
 	rt.mu.Lock()
-	rt.status.State = DeployIdle
+	if len(rt.queue) > 0 {
+		rt.status.State = DeployWaiting
+	} else {
+		rt.status.State = DeployIdle
+	}
 	rt.mu.Unlock()
 	e.cleanup(pid)
 }

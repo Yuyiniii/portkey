@@ -184,6 +184,17 @@ func TestMissingProjectFailsCleanly(t *testing.T) {
 	}
 }
 
+func TestStatusDoesNotCreateRuntime(t *testing.T) {
+	e, _, _ := newTestEngine(t, &fakeRunner{}, nil)
+	_ = e.Status("proj-nonexistent")
+	e.mu.Lock()
+	_, exists := e.runtimes["proj-nonexistent"]
+	e.mu.Unlock()
+	if exists {
+		t.Error("Status 查询不应创建 runtime")
+	}
+}
+
 func TestQueueFull(t *testing.T) {
 	t.Skip("依赖 Task 6 的 Cancel 后启用")
 	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)
