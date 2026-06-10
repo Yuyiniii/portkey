@@ -132,6 +132,14 @@ func (s *Server) handleProjectLogFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"content": content})
 }
 
+func (s *Server) handleCancelDeploy(w http.ResponseWriter, r *http.Request) {
+	if err := s.engine.Cancel(r.PathValue("id")); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "canceled"})
+}
+
 func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.store.Project(id); err != nil {

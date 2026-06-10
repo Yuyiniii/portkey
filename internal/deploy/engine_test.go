@@ -196,7 +196,6 @@ func TestStatusDoesNotCreateRuntime(t *testing.T) {
 }
 
 func TestQueueFull(t *testing.T) {
-	t.Skip("依赖 Task 6 的 Cancel 后启用")
 	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)
 	_ = e.Trigger(pid, "manual") // 占住运行
 	time.Sleep(50 * time.Millisecond)
@@ -204,5 +203,36 @@ func TestQueueFull(t *testing.T) {
 	if err := e.Trigger(pid, "manual"); err != ErrQueueFull {
 		t.Errorf("第三次触发应返回 ErrQueueFull，得到 %v", err)
 	}
-	// _ = e.Cancel(pid) // 解除阻塞（Task 6 实现后取消注释）
+	_ = e.Cancel(pid) // 解除阻塞
+}
+
+func TestCancelDeploy(t *testing.T) {
+	e, pid, _ := newTestEngine(t, &fakeRunner{blockOn: "make build"}, nil)
+	_ = e.Trigger(pid, "manual")
+	// 等待进入运行态。
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && e.Status(pid).State != DeployRunning {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := e.Cancel(pid); err != nil {
+		t.Fatalf("取消失败: %v", err)
+	}
+	st := waitIdle(t, e, pid)
+	if st.Steps[0].Status != StateFailed {
+		t.Errorf("被取消步骤应为 failed: %+v", st.Steps)
+	}
+	if st.Steps[1].Status != StateSkipped {
+		t.Errorf("后续步骤应为 skipped: %+v", st.Steps)
+	}
+	recs, _ := e.History(pid)
+	if recs[0].Status != StateCanceled {
+		t.Errorf("历史状态应为 canceled，得到 %s", recs[0].Status)
+	}
+}
+
+func TestCancelWhenIdle(t *testing.T) {
+	e, pid, _ := newTestEngine(t, &fakeRunner{}, nil)
+	if err := e.Cancel(pid); err != ErrNotRunning {
+		t.Errorf("空闲时取消应返回 ErrNotRunning，得到 %v", err)
+	}
 }

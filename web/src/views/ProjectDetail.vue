@@ -46,6 +46,11 @@ async function deploy() {
   } catch (e) { error.value = e.message }
 }
 
+async function cancelDeploy() {
+  if (!confirm('确定取消当前部署？')) return
+  try { await api.post(`/api/projects/${id}/cancel`) } catch (e) { error.value = e.message }
+}
+
 async function rollback(hash) {
   if (!confirm(`回滚到 ${hash.slice(0,8)} 并重新部署？`)) return
   logs.value = ''
@@ -77,9 +82,12 @@ onUnmounted(() => { if (ws) ws.close(); if (poll) clearInterval(poll) })
   <div v-if="project">
     <div class="row between">
       <h1 class="page-title">{{ project.name }}</h1>
-      <button class="btn" :disabled="status.state==='running'" @click="deploy">
-        {{ status.state==='running' ? '部署中…' : '立即部署' }}
-      </button>
+      <div class="row">
+        <button v-if="status.state==='running'" class="btn danger" @click="cancelDeploy">取消部署</button>
+        <button class="btn" :disabled="status.state==='running'" @click="deploy">
+          {{ status.state==='running' ? '部署中…' : '立即部署' }}
+        </button>
+      </div>
     </div>
 
     <div class="row" style="gap:16px;margin-bottom:16px">

@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{id}", s.auth(s.handleUpdateProject))
 	mux.HandleFunc("DELETE /api/projects/{id}", s.auth(s.handleDeleteProject))
 	mux.HandleFunc("POST /api/projects/{id}/deploy", s.auth(s.handleDeploy))
+	mux.HandleFunc("POST /api/projects/{id}/cancel", s.auth(s.handleCancelDeploy))
 	mux.HandleFunc("GET /api/projects/{id}/status", s.auth(s.handleProjectStatus))
 	mux.HandleFunc("GET /api/projects/{id}/logs", s.auth(s.handleProjectLogs))
 	mux.HandleFunc("GET /api/projects/{id}/logs/{file}", s.auth(s.handleProjectLogFile))

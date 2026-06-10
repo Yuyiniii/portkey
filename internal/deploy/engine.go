@@ -37,6 +37,9 @@ const (
 // ErrQueueFull 表示该项目已有部署在运行且队列已满。
 var ErrQueueFull = fmt.Errorf("部署队列已满，请稍后再试")
 
+// ErrNotRunning 表示当前没有正在运行的部署可取消。
+var ErrNotRunning = fmt.Errorf("当前没有正在运行的部署")
+
 // runner 抽象一次部署所需的 SSH 能力，便于测试注入 fake。
 type runner interface {
 	Run(ctx context.Context, cwd, command string, onLine func(string)) error
@@ -132,6 +135,25 @@ func (e *Engine) Trigger(pid, trigger string) error {
 // Rollback 触发回滚：checkout 到指定 commit 后重跑步骤。
 func (e *Engine) Rollback(pid, hash string) error {
 	return e.enqueue(pid, triggerReq{trigger: "rollback", rollbackHash: hash})
+}
+
+// Cancel 取消正在运行的部署：关闭当前步骤的 SSH 会话，后续步骤跳过，
+// 历史记录状态为 canceled。仅作用于运行中的部署，队列中的等待项不受影响。
+func (e *Engine) Cancel(pid string) error {
+	e.mu.Lock()
+	rt := e.runtimes[pid]
+	e.mu.Unlock()
+	if rt == nil {
+		return ErrNotRunning
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.cancel == nil {
+		return ErrNotRunning
+	}
+	rt.canceled = true
+	rt.cancel()
+	return nil
 }
 
 func (e *Engine) enqueue(pid string, req triggerReq) error {
