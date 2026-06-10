@@ -127,7 +127,7 @@ onUnmounted(() => { if (ws) ws.close(); if (poll) clearInterval(poll) })
             <td><span class="badge" :class="h.status">{{ h.status }}</span></td>
             <td class="row" style="justify-content:flex-end">
               <button class="btn sm ghost" @click="viewLog(h.log_file)">日志</button>
-              <button v-if="h.status==='success'&&h.commit" class="btn sm ghost" @click="rollback(h.commit)">回滚</button>
+              <button v-if="h.status==='success'&&h.commit&&!project.skip_git_sync" class="btn sm ghost" @click="rollback(h.commit)">回滚</button>
             </td>
           </tr>
           <tr v-if="!history.length"><td colspan="6" class="muted">暂无历史</td></tr>

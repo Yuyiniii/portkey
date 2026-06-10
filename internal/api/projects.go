@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 
 	"portkey/internal/deploy"
@@ -142,16 +141,17 @@ func (s *Server) handleCancelDeploy(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.Project(id); err != nil {
+	proj, err := s.store.Project(id)
+	if err != nil {
 		writeErr(w, http.StatusNotFound, "项目不存在")
 		return
 	}
+	if proj.SkipGitSync {
+		writeErr(w, http.StatusBadRequest, "该项目已关闭 git 同步，不支持回滚")
+		return
+	}
 	if err := s.engine.Rollback(id, r.PathValue("hash")); err != nil {
-		code := http.StatusConflict
-		if errors.Is(err, deploy.ErrQueueFull) {
-			code = http.StatusConflict
-		}
-		writeErr(w, code, err.Error())
+		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "triggered"})
