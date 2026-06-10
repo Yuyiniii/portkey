@@ -1,0 +1,21 @@
+# Go
+/portkey
+portkey-linux-*
+*.test
+
+# 运行时数据与配置（不应提交）
+/data/
+portkey.toml
+
+# 前端
+web/node_modules/
+# web/dist 为 go:embed 所需的构建产物；如用 CI 构建可忽略，
+# 否则需在 go build 前执行 npm run build 生成。
+web/dist/assets/
+
+# 杂项
+.DS_Store
+*.log
+
+# IDE
+.idea/
