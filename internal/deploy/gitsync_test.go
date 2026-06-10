@@ -79,6 +79,16 @@ func TestSyncCommand(t *testing.T) {
 	if cmd := syncCommand("/p", "main", pub); strings.Contains(cmd, "set-url") {
 		t.Errorf("无凭据不应重置 remote: %s", cmd)
 	}
+
+	// ssh 认证：URL 原样使用，且无 set-url。
+	sshRepo := store.Repo{Platform: "github", URL: "git@github.com:u/r.git", Auth: "ssh"}
+	sshCmd := syncCommand("/p", "main", sshRepo)
+	if !strings.Contains(sshCmd, "git -C /p fetch git@github.com:u/r.git main") {
+		t.Errorf("ssh 地址应原样使用: %s", sshCmd)
+	}
+	if strings.Contains(sshCmd, "set-url") {
+		t.Errorf("ssh 认证不应重置 remote: %s", sshCmd)
+	}
 }
 
 func TestRollbackCommand(t *testing.T) {

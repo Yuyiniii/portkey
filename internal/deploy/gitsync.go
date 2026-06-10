@@ -48,7 +48,9 @@ func maskSecret(line, token string) string {
 	return strings.ReplaceAll(line, token, "***")
 }
 
-// gitEnv 统一前缀：ssh 地址首次连接自动接受 host key，避免 clone 交互卡死。
+// gitEnv 统一前缀：ssh 认证仓库（git@ 地址）在服务器上 fetch/clone 时
+// 由 git 调用 ssh，首次连接自动接受 host key，避免交互确认卡死部署。
+// 对 http(s) 地址无副作用。
 const gitEnv = `export GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'; `
 
 // syncCommand 生成内建「代码同步」命令：
