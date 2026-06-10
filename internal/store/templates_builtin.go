@@ -4,6 +4,10 @@ package store
 // 内置模板 Builtin=true，不可修改/删除。步骤中的 {{var}} 为变量占位符，
 // 导入时由用户填写后替换。
 //
+// 注意：部署类模板不含「拉取代码」步骤——代码同步由部署引擎内建执行
+// （自动 clone / fetch / checkout 项目分支）。「Git 拉取代码」通用模板
+// 仅供关闭 git 同步的项目手动使用。
+//
 // 说明：nvm / sdkman / pyenv / gvm 等是 shell 函数，依赖服务器的 env_source
 // （如 ~/.bashrc）已 source 对应初始化脚本——Portkey 执行命令时会自动前置 source。
 func BuiltinTemplates() []Template {
@@ -169,7 +173,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-fe-npm", Name: "部署 Vue/React（npm）", Category: "部署/前端", Builtin: true,
 			Variables: []string{"deploy_path"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "安装依赖", Command: "npm install"},
 				{Name: "编译构建", Command: "npm run build"},
 				{Name: "替换文件", Command: "rsync -av --delete dist/ {{deploy_path}}/"},
@@ -179,7 +182,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-fe-pnpm", Name: "部署 Vue/React（pnpm）", Category: "部署/前端", Builtin: true,
 			Variables: []string{"deploy_path"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "安装依赖", Command: "pnpm install"},
 				{Name: "编译构建", Command: "pnpm build"},
 				{Name: "替换文件", Command: "rsync -av --delete dist/ {{deploy_path}}/"},
@@ -189,7 +191,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-fe-static", Name: "部署静态网站", Category: "部署/前端", Builtin: true,
 			Variables: []string{"src_dir", "deploy_path"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "替换文件", Command: "rsync -av --delete {{src_dir}}/ {{deploy_path}}/"},
 			},
 		},
@@ -199,7 +200,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-java-springboot", Name: "部署 Spring Boot（systemd）", Category: "部署/Java", Builtin: true,
 			Variables: []string{"service_name", "jar_path"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "Maven 构建", Command: "mvn clean package -DskipTests"},
 				{Name: "停止服务", Command: "sudo systemctl stop {{service_name}} || true"},
 				{Name: "替换 Jar", Command: "cp {{jar_path}} /opt/app/app.jar"},
@@ -210,7 +210,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-java-springboot-nohup", Name: "部署 Spring Boot（nohup）", Category: "部署/Java", Builtin: true,
 			Variables: []string{"jar_path", "app_name"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "Maven 构建", Command: "mvn clean package -DskipTests"},
 				{Name: "停止旧进程", Command: "pkill -f {{app_name}}.jar || true"},
 				{Name: "替换 Jar", Command: "cp {{jar_path}} /opt/app/{{app_name}}.jar"},
@@ -221,7 +220,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-java-springcloud", Name: "Spring Cloud 单服务", Category: "部署/Java", Builtin: true,
 			Variables: []string{"service_name", "module_path", "jar_path"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "构建指定模块", Command: "mvn -pl {{module_path}} -am clean package -DskipTests"},
 				{Name: "停止服务", Command: "sudo systemctl stop {{service_name}} || true"},
 				{Name: "替换 Jar", Command: "cp {{jar_path}} /opt/app/{{service_name}}.jar"},
@@ -234,7 +232,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-go-systemd", Name: "部署 Go 服务（systemd）", Category: "部署/Go", Builtin: true,
 			Variables: []string{"service_name", "binary_name"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "编译", Command: "go build -o {{binary_name}} ./cmd/main.go"},
 				{Name: "停止服务", Command: "sudo systemctl stop {{service_name}} || true"},
 				{Name: "替换二进制", Command: "cp {{binary_name}} /opt/app/{{binary_name}}"},
@@ -245,7 +242,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-go-cross", Name: "交叉编译后部署", Category: "部署/Go", Builtin: true,
 			Variables: []string{"binary_name", "deploy_path", "service_name"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "交叉编译 linux/amd64", Command: "GOOS=linux GOARCH=amd64 go build -o {{binary_name}} ./cmd/main.go"},
 				{Name: "停止服务", Command: "sudo systemctl stop {{service_name}} || true"},
 				{Name: "部署二进制", Command: "install -m 0755 {{binary_name}} {{deploy_path}}/{{binary_name}}"},
@@ -258,7 +254,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-node-pm2", Name: "部署 Node 服务（PM2）", Category: "部署/Node.js", Builtin: true,
 			Variables: []string{"app_name"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "安装依赖", Command: "npm install --production"},
 				{Name: "重启服务", Command: "pm2 reload {{app_name}} || pm2 start npm --name {{app_name}} -- start"},
 			},
@@ -267,7 +262,6 @@ func BuiltinTemplates() []Template {
 			ID: "tpl-node-nestjs", Name: "部署 NestJS", Category: "部署/Node.js", Builtin: true,
 			Variables: []string{"app_name"},
 			Steps: []Step{
-				{Name: "拉取代码", Command: "git pull origin main"},
 				{Name: "安装依赖", Command: "npm install"},
 				{Name: "编译构建", Command: "npm run build"},
 				{Name: "重启服务", Command: "pm2 reload {{app_name}} || pm2 start dist/main.js --name {{app_name}}"},
