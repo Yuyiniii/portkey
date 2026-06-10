@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"portkey/internal/sshx"
@@ -11,8 +12,15 @@ import (
 )
 
 var upgrader = websocket.Upgrader{
-	// 同源访问，开发时前端经 Vite 代理，这里放宽校验。
-	CheckOrigin: func(r *http.Request) bool { return true },
+	// 仅允许同源页面发起（终端 WS 等于命令执行）；无 Origin 头的非浏览器客户端放行。
+	CheckOrigin: func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		u, err := url.Parse(origin)
+		return err == nil && u.Host == r.Host
+	},
 }
 
 // wsAuthed 校验 WebSocket 请求的登录态（依赖 Cookie）。

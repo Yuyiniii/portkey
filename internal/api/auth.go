@@ -47,8 +47,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请 1 分钟后再试")
 		return
 	}
+	s.mu.RLock()
+	password := s.cfg.Server.Password
+	s.mu.RUnlock()
 	// 恒定时间比较，避免计时攻击。
-	if subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.cfg.Server.Password)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(req.Password), []byte(password)) != 1 {
 		s.limiter.fail(ip)
 		writeErr(w, http.StatusUnauthorized, "密码错误")
 		return
@@ -61,9 +64,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.sessions[token] = struct{}{}
 	s.mu.Unlock()
 
+	// 经 HTTPS（直连 TLS 或反代转发）访问时给 Cookie 加 Secure。
+	secure := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure,
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }

@@ -30,7 +30,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Password != nil && *req.Password != "" {
+		// 密码写入与会话清空同锁：handleLogin 并发读密码时避免数据竞争。
+		// 改密码后所有已登录会话立即失效（包括当前会话，前端会跳转重新登录）。
+		s.mu.Lock()
 		s.cfg.Server.Password = *req.Password
+		s.sessions = map[string]struct{}{}
+		s.mu.Unlock()
 	}
 	if req.LogKeepDays != nil {
 		s.cfg.Log.KeepDays = *req.LogKeepDays
