@@ -4,6 +4,7 @@ package webhook
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -15,6 +16,11 @@ import (
 //	github / gitea  → HMAC-SHA256，头 X-Hub-Signature-256 / X-Gitea-Signature
 //	gitlab / gitee  → 明文 token 对比，头 X-Gitlab-Token / X-Gitee-Token
 func Verify(platform, secret string, r *http.Request, body []byte) bool {
+	// 空 secret 一律拒绝：防止「未配置 secret + 请求无 token 头」时
+	// 空串与空串恒定时间比较相等而被误放行。
+	if secret == "" {
+		return false
+	}
 	switch platform {
 	case "github", "gitea":
 		sig := r.Header.Get("X-Hub-Signature-256")
@@ -30,9 +36,9 @@ func Verify(platform, secret string, r *http.Request, body []byte) bool {
 		expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 		return hmac.Equal([]byte(sig), []byte(expected))
 	case "gitlab":
-		return r.Header.Get("X-Gitlab-Token") == secret
+		return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitlab-Token")), []byte(secret)) == 1
 	case "gitee":
-		return r.Header.Get("X-Gitee-Token") == secret
+		return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitee-Token")), []byte(secret)) == 1
 	}
 	return false
 }
