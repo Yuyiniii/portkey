@@ -1,0 +1,23 @@
+# 运行时状态（绝不打进镜像）
+/data/
+portkey.toml
+*.log
+
+# 宿主机产物（镜像内会重新构建/编译）
+/portkey
+portkey-linux-*
+web/node_modules/
+web/dist/
+
+# 构建无关
+.git/
+.gitignore
+.idea/
+.DS_Store
+*.test
+
+# 私有文档（不需进构建上下文）
+CLAUDE.md
+docs/
+*.docx
+Portkey_技术设计手册_v1.docx

@@ -1,0 +1,14 @@
+services:
+  portkey:
+    build: .
+    # 或用已构建镜像：image: portkey:latest
+    container_name: portkey
+    ports:
+      - "8123:8123"            # 浏览器访问 http://宿主机IP:8123
+    volumes:
+      - ./data:/data           # 配置 + SSH 密钥 + 部署日志持久化；可直接在宿主机编辑 portkey.toml
+    restart: unless-stopped
+    extra_hosts:
+      # 让容器内能 SSH 回宿主机本身（目标服务器填 host.docker.internal）。
+      # Linux 需 host-gateway 才解析；Docker Desktop（Mac/Win）原生支持，留着无害。
+      - "host.docker.internal:host-gateway"

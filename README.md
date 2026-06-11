@@ -2,7 +2,7 @@
 
 轻量级 SSH 自动部署平台，面向个人开发者与小团队。`git push` 后自动 SSH 到目标服务器拉取代码并执行部署步骤，实时推送日志。
 
-**极简是核心设计**：单二进制（前端内嵌）、无 Docker、无数据库（TOML 文件存储）、空闲内存 ~20MB。目标服务器无需安装任何 agent，只要能 SSH。
+**极简是核心设计**：单二进制（前端内嵌）、部署机制不依赖 Docker、无数据库（TOML 文件存储）、空闲内存 ~20MB。目标服务器无需安装任何 agent，只要能 SSH。（Portkey 自身也可选用 Docker 运行，见下方「用 Docker 运行 Portkey」。）
 
 ## 快速开始
 
@@ -18,6 +18,36 @@ vi portkey.toml    # ⚠ 必须修改默认登录密码
 
 # 可选：注册 systemd 服务（需 root）
 sudo ./portkey install
+```
+
+## 用 Docker 运行 Portkey
+
+不想装 Go / Node 工具链，可直接用 Docker 跑——前端已内嵌进二进制，**整个服务一个容器、一个端口**：
+
+```bash
+docker compose up -d           # 构建并后台启动
+# 浏览器访问 http://宿主机IP:8123
+```
+
+首次启动会在 `./data/` 下生成 `portkey.toml`（默认密码 `changeme`）。**改密码后重启**：
+
+```bash
+vi ./data/portkey.toml         # 修改 password
+docker compose restart
+```
+
+- **持久化**：所有状态（配置 / SSH 密钥 / 部署日志）都在宿主机 `./data/` 目录，备份直接拷它；容器可随意重建。
+- **SSH 回宿主机**：若部署目标就是宿主机本身，「服务器」地址填 `host.docker.internal`（compose 已配好 `host-gateway`）。
+- **镜像**：多阶段构建（node 构前端 → go 静态编译 → alpine），约 15–20MB，不含 git/ssh 客户端（git 在目标服务器上跑）。
+- **运行用户**：容器内以 root 运行，以便直接读写宿主机挂载的 `./data` 并满足 SSH 私钥 600 权限；这是单用户自托管场景下的取舍。生产暴露公网时务必前置反代做 HTTPS（见「公网部署建议」）。
+
+只构建镜像不用 compose：
+
+```bash
+docker build -t portkey .
+docker run -d --name portkey -p 8123:8123 \
+  -v "$PWD/data:/data" --add-host host.docker.internal:host-gateway \
+  --restart unless-stopped portkey
 ```
 
 ## 核心概念
