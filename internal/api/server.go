@@ -59,6 +59,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings", s.auth(s.handleGetSettings))
 	mux.HandleFunc("PUT /api/settings", s.auth(s.handlePutSettings))
 
+	// 数据备份导出 / 导入
+	mux.HandleFunc("GET /api/backup/export", s.auth(s.handleExportBackup))
+	mux.HandleFunc("POST /api/backup/import", s.auth(s.handleImportBackup))
+
 	// 服务器
 	mux.HandleFunc("GET /api/servers", s.auth(s.handleListServers))
 	mux.HandleFunc("POST /api/servers", s.auth(s.handleCreateServer))
